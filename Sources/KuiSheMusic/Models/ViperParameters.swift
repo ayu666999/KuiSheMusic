@@ -176,7 +176,7 @@ struct ViperConfig: Codable, Equatable {
 
     // 2. 10-Band FIREqualizer
     var eqEnabled: Bool = true
-    var eqBands: [Float] = [3.0, 2.5, 1.0, -0.5, -0.5, 0.5, 1.5, 2.5, 3.0, 2.5]
+    var eqBands: [Float] = [5.5, 4.5, 2.0, -1.0, -1.0, 0.0, 1.0, 2.0, 2.5, 2.0]
 
     // 3. Convolver (IRS)
     var convolverEnabled: Bool = false
@@ -202,19 +202,19 @@ struct ViperConfig: Codable, Equatable {
     // 7. Dynamic System
     var dynamicSystemEnabled: Bool = true
     var dynamicDeviceType: DynamicDeviceType = .extremeHeadphoneV2
-    var dynamicBass: Float = 0.58
+    var dynamicBass: Float = 0.72
 
     // 8. ViPER Bass (with Adaptive Frequency & Gain Tracking!)
     var viperBassEnabled: Bool = true
     var viperBassMode: ViperBassMode = .pureBassPlus
-    var viperBassFreq: Float = 56.0
-    var viperBassGainDB: Float = 10.5
+    var viperBassFreq: Float = 52.0
+    var viperBassGainDB: Float = 13.0
     var viperBassAdaptive: Bool = true
 
     // 9. ViPER Clarity
     var viperClarityEnabled: Bool = true
     var viperClarityMode: ViperClarityMode = .ozonePlus
-    var viperClarityGainDB: Float = 7.5
+    var viperClarityGainDB: Float = 6.0
 
     // 10. Acoustic Scene Fusion (Car Cabin / Live Concert integrated directly into ViPER!)
     var acousticSceneMode: AcousticSceneMode = .off
@@ -240,10 +240,10 @@ struct ViperConfig: Codable, Equatable {
     var spatialOrbitSpeed: Float = 0.18
     var spatialHeadTracking: Bool = false
 
-    // 13. Master Gate (-1.0 dBFS default prevents AirPods Pro AAC inter-sample clipping!)
+    // 13. Master Gate (-0.6 dBFS: full bass punch + clean Bluetooth AAC safety!)
     var outputGainDB: Float = 0.0
     var channelBalance: Float = 0.0
-    var outputLimitDB: Float = -1.0
+    var outputLimitDB: Float = -0.6
 
     // Routing
     var routingMode: AudioRoutingMode = .globalAll

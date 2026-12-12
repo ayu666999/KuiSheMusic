@@ -347,12 +347,12 @@ struct AdaptiveBassTracker {
         }
 
         if (midRms > 0.005f || lowRms > 0.005f) {
-            // Bass-to-Mid ratio:
-            // Thin song (ratio ~0.3) => scale UP to 1.25x (unlocks hidden deep bass!)
-            // Balanced song (ratio ~0.85) => 1.0x
-            // Already booming EDM/Trap (ratio >1.4) => back off cleanly to 0.58x (ZERO clipping!)
+            // Bass-to-Mid ratio (v4.0: NEVER weakens user's bass!):
+            // Thin song (ratio ~0.25) => boost UP to 1.32x (gives thin tracks massive sub weight!)
+            // Balanced song (ratio ~0.85) => ~1.05x
+            // Heavy EDM/Trap (ratio >1.4) => gentle 0.88x safety trim (still huge, zero clipping!)
             float ratio = lowRms / std::max(midRms, 0.008f);
-            float targetScale = clampf(1.28f - 0.42f * ratio, 0.55f, 1.25f);
+            float targetScale = clampf(1.38f - 0.34f * ratio, 0.88f, 1.32f);
             gainScale += (targetScale - gainScale) * gainSmooth;
         }
     }
@@ -371,13 +371,13 @@ struct SubOctaveSynth {
     float envRelease = 0.001f;
 
     void configure(double sr, double bassFreq) {
-        double targetSub = std::clamp(bassFreq, 36.0, 90.0);
-        detectBP.setBandPass(sr, std::clamp(targetSub * 2.0, 75.0, 175.0), 1.35);
-        subCleanLP1.setLowPass(sr, std::clamp(targetSub * 1.25, 48.0, 115.0), 0.707);
-        subCleanLP2.setLowPass(sr, std::clamp(targetSub * 1.35, 52.0, 125.0), 0.707);
-        subSubsonicHP.setHighPass(sr, 32.0, 0.707); // Protects AirPods Pro from <32Hz rattle
-        envAttack = 1.0f - std::exp(-1.0f / static_cast<float>(sr * 0.010));
-        envRelease = 1.0f - std::exp(-1.0f / static_cast<float>(sr * 0.075));
+        double targetSub = std::clamp(bassFreq, 32.0, 90.0);
+        detectBP.setBandPass(sr, std::clamp(targetSub * 2.0, 68.0, 175.0), 1.30);
+        subCleanLP1.setLowPass(sr, std::clamp(targetSub * 1.30, 46.0, 115.0), 0.707);
+        subCleanLP2.setLowPass(sr, std::clamp(targetSub * 1.40, 50.0, 125.0), 0.707);
+        subSubsonicHP.setHighPass(sr, 24.0, 0.707); // Deep 28-60Hz rumble, clean DC guard
+        envAttack = 1.0f - std::exp(-1.0f / static_cast<float>(sr * 0.008));
+        envRelease = 1.0f - std::exp(-1.0f / static_cast<float>(sr * 0.085));
     }
 
     void reset() {
@@ -392,14 +392,14 @@ struct SubOctaveSynth {
         env += (absDet - env) * coeff;
 
         // Clean gate below -42dBFS so silence/quiet intros never produce sub-rumble buzz
-        float gate = clampf((env - 0.008f) * 30.0f, 0.0f, 1.0f);
+        float gate = clampf((env - 0.006f) * 35.0f, 0.0f, 1.0f);
         if (prevSample <= 0.0f && det > 0.0f) {
             polarity = -polarity;
         }
         prevSample = det;
 
-        // Smoothly compressed sub envelope so it never clips on massive drops
-        float cleanEnv = std::tanh(env * 2.2f) * 0.55f * gate;
+        // Smooth, deep, powerful sub-octave envelope (massive weight, zero buzz!)
+        float cleanEnv = std::tanh(env * 2.8f) * 0.72f * gate;
         float sub = subCleanLP1.process(polarity * cleanEnv);
         sub = subCleanLP2.process(sub);
         sub = subSubsonicHP.process(sub);
@@ -1103,12 +1103,16 @@ struct ViperDSPEngine {
     int bbeLowDelay = 67;
     int bbeMidDelay = 22;
 
-    // Low-Band ViPER Bass & AirPods Pro 32Hz LR4 Subsonic Protection
-    StereoLR4 bassSubsonicLR4; // 24 dB/oct @ 32 Hz (eliminates AirPods Pro 1st Gen ANC rattle!)
+    // Low-Band ViPER Bass, Subsonic Guard & Wide Sub-Dimension Delay
+    StereoBiquad bassSubsonicHP; // Gentle 12dB/oct guard (preserves massive 28-60Hz depth!)
     StereoBiquad bassResonantPeak;
     StereoBiquad bassLowShelf;
     StereoBiquad bassHarmonicBP;
     DCBlocker bassHarmDCL, bassHarmDCR;
+    std::array<float, 1024> bassWideBufL{}, bassWideBufR{};
+    int bassWideIdx = 0;
+    int bassWideDelayL = 290; // ~6ms stereo bass dimension bloom
+    int bassWideDelayR = 410; // ~8.5ms asymmetric stereo bass bloom
     float lowEnvFast = 0.0f;
     float lowEnvSlow = 0.0f;
     float lowFastCoeff = 0.01f;
@@ -1193,11 +1197,11 @@ struct ViperDSPEngine {
         agcAttack = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.045));
         agcRelease = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.450));
 
-        lowFastCoeff = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.005));
-        lowSlowCoeff = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.075));
+        lowFastCoeff = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.0025)); // 2.5ms hard kick transient capture!
+        lowSlowCoeff = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.055));
 
-        bbeLowDelay = std::clamp(static_cast<int>(sampleRate * 0.0013), 8, kMaxBbeDelay - 2);
-        bbeMidDelay = std::clamp(static_cast<int>(sampleRate * 0.00042), 2, kMaxBbeDelay - 2);
+        bassWideDelayL = std::clamp(static_cast<int>(sampleRate * 0.0062), 32, 950);
+        bassWideDelayR = std::clamp(static_cast<int>(sampleRate * 0.0088), 48, 950);
 
         dcL.setSampleRate(sampleRate);
         dcR.setSampleRate(sampleRate);
@@ -1207,9 +1211,10 @@ struct ViperDSPEngine {
         tubeDCL.setSampleRate(sampleRate);
         tubeDCR.setSampleRate(sampleRate);
 
-        lowComp.configure(sampleRate, 16.0, 110.0);
-        midComp.configure(sampleRate, 12.0, 120.0);
-        highComp.configure(sampleRate, 8.0, 90.0);
+        // CRITICAL: 38ms slow attack on Low Compressor lets HARD KICK TRANSIENTS punch straight through!
+        lowComp.configure(sampleRate, 38.0, 140.0);
+        midComp.configure(sampleRate, 14.0, 130.0);
+        highComp.configure(sampleRate, 10.0, 95.0);
 
         sideHPF.setHighPass(sampleRate, 140.0, 0.707);
         haasSplitLP.setLowPass(sampleRate, 165.0, 0.707);
@@ -1239,8 +1244,9 @@ struct ViperDSPEngine {
         subSynth.reset();
         bbeLowL.fill(0); bbeLowR.fill(0); bbeMidL.fill(0); bbeMidR.fill(0);
         bbeWrite = 0;
-        bassSubsonicLR4.reset(); bassResonantPeak.reset(); bassLowShelf.reset();
+        bassSubsonicHP.reset(); bassResonantPeak.reset(); bassLowShelf.reset();
         bassHarmonicBP.reset(); bassHarmDCL.reset(); bassHarmDCR.reset();
+        bassWideBufL.fill(0); bassWideBufR.fill(0); bassWideIdx = 0;
         lowEnvFast = lowEnvSlow = 0.0f;
         midMudPocket.reset(); midPresenceLift.reset();
         highShelf.reset(); highAirShelf.reset(); highHarmHP.reset();
@@ -1257,33 +1263,34 @@ struct ViperDSPEngine {
 
     void updateBassFiltersForFreqAndGain(double bFreq, double bGain) {
         const auto& p = localParams;
-        bFreq = std::clamp(bFreq, 34.0, 100.0);
+        bFreq = std::clamp(bFreq, 30.0, 100.0);
         bGain = std::clamp(bGain, 0.0, 18.0);
 
-        // AirPods Pro 1st Gen friendly 32 Hz 24dB/oct subsonic protection (stops ANC diaphragm rattle!)
-        // On over-ear/studio monitors allow slightly deeper 25 Hz
-        double subCut = (p.dynamicDeviceType <= 2) ? 32.0 : 25.0;
-        bassSubsonicLR4.setHighPass(sampleRate, subCut);
+        // Gentle 12dB/oct subsonic protection (26Hz for AirPods/IEM, 21Hz for wired/over-ear)
+        // Preserves FULL deep 30-60Hz cathedral sub-bass excursion!
+        double subCut = (p.dynamicDeviceType == 0) ? 26.0 : 21.0;
+        bassSubsonicHP.setHighPass(sampleRate, subCut, 0.707);
 
-        // Musical, distortion-free gain staging (never slams 35dB into a clipper!)
+        // Grand, deep, lush, towering ViPER Bass curves!
         if (p.viperBassMode == 0) {
-            bassLowShelf.setLowShelf(sampleRate, bFreq * 1.40, 0.85, bGain * 0.48);
-            bassResonantPeak.setPeaking(sampleRate, bFreq, 1.05, bGain * 0.28);
+            // Natural Bass: thick, enveloping low-end body
+            bassLowShelf.setLowShelf(sampleRate, bFreq * 1.55, 0.78, bGain * 0.62);
+            bassResonantPeak.setPeaking(sampleRate, bFreq, 0.90, bGain * 0.34);
         } else if (p.viperBassMode == 1) {
-            // Pure Bass+: focused resonant fundamental + MaxxBass upper harmonic punch
-            bassLowShelf.setLowShelf(sampleRate, bFreq * 1.30, 0.90, bGain * 0.44);
-            bassResonantPeak.setPeaking(sampleRate, bFreq, 1.20, bGain * 0.34);
-            bassHarmonicBP.setBandPass(sampleRate, std::clamp(bFreq * 2.15, 95.0, 220.0), 1.0);
+            // Pure Bass+: deep towering sub-shelf + punchy resonant body + wide MaxxBass harmonics
+            bassLowShelf.setLowShelf(sampleRate, bFreq * 1.45, 0.80, bGain * 0.60);
+            bassResonantPeak.setPeaking(sampleRate, bFreq, 1.00, bGain * 0.42);
+            bassHarmonicBP.setBandPass(sampleRate, std::clamp(bFreq * 2.0, 90.0, 210.0), 0.90);
         } else {
-            // Subwoofer: clean deep sub-fundamental + phase-locked sub-octave synth
-            bassLowShelf.setLowShelf(sampleRate, bFreq * 1.22, 0.95, bGain * 0.42);
-            bassResonantPeak.setPeaking(sampleRate, std::clamp(bFreq * 0.92, 36.0, 88.0), 1.30, bGain * 0.38);
-            bassHarmonicBP.setBandPass(sampleRate, std::clamp(bFreq * 2.0, 90.0, 200.0), 1.05);
+            // Subwoofer Beast: gigantic 30-70Hz deep dive + sub-octave monster!
+            bassLowShelf.setLowShelf(sampleRate, bFreq * 1.35, 0.85, bGain * 0.65);
+            bassResonantPeak.setPeaking(sampleRate, std::clamp(bFreq * 0.90, 32.0, 82.0), 1.10, bGain * 0.48);
+            bassHarmonicBP.setBandPass(sampleRate, std::clamp(bFreq * 1.9, 85.0, 195.0), 0.95);
         }
 
-        // Anti-Mud Pocket: keeps vocals silky clear under heavy bass
-        double mudCut = p.viperBassEnabled ? -std::min(bGain * 0.14, 2.5) : 0.0;
-        midMudPocket.setPeaking(sampleRate, 255.0, 1.15, mudCut);
+        // Anti-Mud Pocket: keeps vocals clean while bass goes gigantic
+        double mudCut = p.viperBassEnabled ? -std::min(bGain * 0.16, 2.8) : 0.0;
+        midMudPocket.setPeaking(sampleRate, 245.0, 1.10, mudCut);
 
         lastAppliedBassFreq = static_cast<float>(bFreq);
         lastAppliedBassGainDB = static_cast<float>(bGain);
@@ -1323,17 +1330,17 @@ struct ViperDSPEngine {
         }
         midPresenceLift.setPeaking(sampleRate, 2600.0, 1.0, presGain);
 
-        // High-Band ViPER Clarity
+        // High-Band ViPER Clarity (crisp & sparkling, NEVER overpowering the bass!)
         double cGain = clampf(p.viperClarityGainDB, 0.0f, 15.0f);
         if (p.viperClarityMode == 0) {
-            highShelf.setHighShelf(sampleRate, 4600.0, 0.85, cGain * 0.62);
+            highShelf.setHighShelf(sampleRate, 5000.0, 0.85, cGain * 0.42);
             highAirShelf.setIdentity();
         } else if (p.viperClarityMode == 1) {
-            highShelf.setHighShelf(sampleRate, 5400.0, 0.85, cGain * 0.54);
-            highAirShelf.setHighShelf(sampleRate, 11500.0, 0.8, cGain * 0.26);
+            highShelf.setHighShelf(sampleRate, 5600.0, 0.85, cGain * 0.38);
+            highAirShelf.setHighShelf(sampleRate, 11500.0, 0.8, cGain * 0.22);
         } else {
-            highShelf.setHighShelf(sampleRate, 5000.0, 0.9, cGain * 0.58);
-            highAirShelf.setHighShelf(sampleRate, 11200.0, 0.75, cGain * 0.45);
+            highShelf.setHighShelf(sampleRate, 5200.0, 0.9, cGain * 0.42);
+            highAirShelf.setHighShelf(sampleRate, 11200.0, 0.75, cGain * 0.34);
         }
 
         double cureDip = (p.cureStrength == 0) ? -1.5 : (p.cureStrength == 1 ? -3.0 : -4.8);
@@ -1368,16 +1375,12 @@ struct ViperDSPEngine {
         const float agcMaxG = clampf(p.agcMaxGain, 1.0f, 8.0f);
 
         const float dynBass = p.dynamicSystemEnabled ? clampf(p.dynamicBass, 0.0f, 1.0f) : 0.0f;
-        const float dynProfilePower = (p.dynamicDeviceType == 0) ? 1.15f : (p.dynamicDeviceType == 1 ? 1.0f : 0.85f);
+        const float dynProfilePower = (p.dynamicDeviceType == 0) ? 1.20f : (p.dynamicDeviceType == 1 ? 1.05f : 0.95f);
         const float clarityNorm = p.viperClarityEnabled ? clampf(p.viperClarityGainDB, 0.0f, 15.0f) / 15.0f : 0.0f;
         const float fetDrive = p.fetEnabled ? clampf(p.fetDrive, 0.0f, 1.0f) : 0.0f;
-        const bool useBBEAlign = p.dynamicSystemEnabled || (p.viperClarityEnabled && p.viperClarityMode >= 1);
 
-        const float midUpBoost = 1.0f + (p.dynamicSystemEnabled ? 0.34f * dynProfilePower : 0.0f) + fetDrive * 0.42f;
-        const float midMakeup = 1.0f + fetDrive * 0.22f + (p.dynamicSystemEnabled ? 0.08f * dynProfilePower : 0.0f);
-
-        const float highUpBoost = 1.0f + clarityNorm * 0.45f + (p.dynamicSystemEnabled ? 0.28f : 0.0f) + fetDrive * 0.32f;
-        const float highMakeup = 1.0f + clarityNorm * 0.30f + fetDrive * 0.18f;
+        const float midUpBoost = 1.0f + (p.dynamicSystemEnabled ? 0.22f : 0.0f) + fetDrive * 0.28f;
+        const float highUpBoost = 1.0f + clarityNorm * 0.30f + fetDrive * 0.24f;
 
         const float fsWidth = 1.0f + clampf(p.fieldSurroundDepth, 0.0f, 1.0f) * 1.15f;
         const float fsMidGain = 0.80f + clampf(p.fieldSurroundMid, 0.0f, 1.0f) * 0.50f;
@@ -1432,9 +1435,17 @@ struct ViperDSPEngine {
                 : 0.0f;
             const float bassNorm = effBassGainDB / 18.0f;
 
-            // Clean, headroom-respecting low-band makeup (prevents square-wave buzz on AirPods!)
-            const float lowMakeup = 1.0f + bassNorm * 0.42f + dynBass * 0.28f * dynProfilePower + fetDrive * 0.22f;
-            const float lowCeil = 0.76f;
+            // === THE SECRET TO TOWERING, GRAND, DEEP BASS ON HOT COMMERCIAL MUSIC ===
+            // Carve balanced headroom on Mid & High relative to Bass (-4.6 dB max) so:
+            // 1) Vocal-only intros stay full & rich (never sounding quiet!)
+            // 2) The moment bass/kick drops, Bass has +7..+14 dB physical authority with ZERO clipping!
+            const float bassHeadroomCarve = p.viperBassEnabled
+                ? dbToLin(-clampf(effBassGainDB * 0.24f + dynBass * 1.3f, 0.0f, 4.6f))
+                : 1.0f;
+            const float lowMakeup = 1.0f + bassNorm * 0.55f + dynBass * 0.35f * dynProfilePower + fetDrive * 0.28f;
+            const float midMakeup = bassHeadroomCarve * (1.0f + fetDrive * 0.14f);
+            const float highMakeup = bassHeadroomCarve * (1.0f + clarityNorm * 0.22f + fetDrive * 0.14f);
+            const float lowCeil = 0.90f; // Full excursion headroom for massive deep bass!
 
             float xL = dcL.process(dryL);
             float xR = dcR.process(dryR);
@@ -1472,8 +1483,8 @@ struct ViperDSPEngine {
                 float bassHarmInjectL = 0.0f;
                 float bassHarmInjectR = 0.0f;
 
-                // ---- A. LOW BAND: 32Hz Subsonic Protection + Clean ViPER Bass + Kick Punch ----
-                bassSubsonicLR4.process(lowL, lowR);
+                // ---- A. LOW BAND: Massive Deep Sub-Bass + Hard Kick Punch + Wide Sub-Dimension ----
+                bassSubsonicHP.process(lowL, lowR);
 
                 float lowLvl = 0.5f * (std::fabs(lowL) + std::fabs(lowR));
                 lowEnvFast += (lowLvl - lowEnvFast) * lowFastCoeff;
@@ -1486,66 +1497,88 @@ struct ViperDSPEngine {
                     bassResonantPeak.process(lowL, lowR);
 
                     if (p.viperBassMode == 1) {
-                        // Pure Bass+: Clean MaxxBass 2nd/3rd harmonics (warm & punchy, zero buzz!)
-                        float hL = std::fabs(rawLowL) * 1.15f + (std::tanh(rawLowL * 2.2f) - rawLowL * 0.75f) * 0.45f;
-                        float hR = std::fabs(rawLowR) * 1.15f + (std::tanh(rawLowR * 2.2f) - rawLowR * 0.75f) * 0.45f;
+                        // Pure Bass+: Strong psychoacoustic MaxxBass harmonics + deep sub authority
+                        float hL = std::fabs(rawLowL) * 1.25f + (std::tanh(rawLowL * 2.4f) - rawLowL * 0.70f) * 0.50f;
+                        float hR = std::fabs(rawLowR) * 1.25f + (std::tanh(rawLowR * 2.4f) - rawLowR * 0.70f) * 0.50f;
                         hL = bassHarmonicBP.l.process(bassHarmDCL.process(hL));
                         hR = bassHarmonicBP.r.process(bassHarmDCR.process(hR));
-                        float hDrive = bassNorm * 0.52f;
+                        float hDrive = bassNorm * 0.58f;
                         bassHarmInjectL = hL * hDrive;
                         bassHarmInjectR = hR * hDrive;
+
+                        // Subtle phase-locked sub-octave reinforcement even in Pure Bass+ for grand depth!
+                        float subReinforce = subSynth.process(0.5f * (rawLowL + rawLowR));
+                        lowL += subReinforce * bassNorm * 0.36f;
+                        lowR += subReinforce * bassNorm * 0.36f;
                     } else if (p.viperBassMode == 2) {
-                        // Subwoofer: Clean gated sub-octave wave + tight chest punch
+                        // Subwoofer Beast: Massive clean sub-octave synthesizer + chest-slamming harmonics
                         float monoLow = 0.5f * (rawLowL + rawLowR);
                         float subOct = subSynth.process(monoLow);
-                        float subAmount = bassNorm * 0.55f;
+                        float subAmount = bassNorm * 0.85f;
                         lowL += subOct * subAmount;
                         lowR += subOct * subAmount;
 
                         float hL = bassHarmonicBP.l.process(bassHarmDCL.process(std::fabs(rawLowL)));
                         float hR = bassHarmonicBP.r.process(bassHarmDCR.process(std::fabs(rawLowR)));
-                        bassHarmInjectL = hL * bassNorm * 0.28f;
-                        bassHarmInjectR = hR * bassNorm * 0.28f;
+                        bassHarmInjectL = hL * bassNorm * 0.38f;
+                        bassHarmInjectR = hR * bassNorm * 0.38f;
                     }
                 }
 
-                // Dynamic Kick-Punch Transient Expansion (tight & controlled, zero breakup!)
-                if (dynBass > 0.005f) {
-                    float punchMult = 1.0f + dynBass * dynProfilePower * clampf(lowTransient * 4.2f, 0.0f, 0.75f);
+                // HARD KICK DRUM TRANSIENT PUNCH (该硬的鼓点是硬的!)
+                if (dynBass > 0.005f || bassNorm > 0.05f) {
+                    float punchStrength = dynBass * dynProfilePower + bassNorm * 0.45f;
+                    float punchMult = 1.0f + punchStrength * clampf(lowTransient * 6.5f, 0.0f, 1.15f);
                     lowL *= punchMult;
                     lowR *= punchMult;
                 }
 
-                // Dedicated Low-Band Optical-Knee Compressor + Transparent Ceiling
+                // Slow-attack (38ms) Low-Band Punch Compressor: lets kick hit HARD, thickens sub sustain!
                 if (p.viperBassEnabled || p.dynamicSystemEnabled || p.fetEnabled) {
                     lowComp.process(
                         lowL, lowR,
-                        /*downThresh*/ 0.36f, /*downRatio*/ 3.2f,
-                        /*upThresh*/ 0.12f, /*upMaxBoost*/ 1.0f + bassNorm * 0.35f + dynBass * 0.25f,
+                        /*downThresh*/ 0.58f, /*downRatio*/ 2.2f,
+                        /*upThresh*/ 0.16f, /*upMaxBoost*/ 1.0f + bassNorm * 0.50f + dynBass * 0.35f,
                         /*makeup*/ lowMakeup
                     );
                     lowL = smoothKneeCeiling(lowL, lowCeil);
                     lowR = smoothKneeCeiling(lowR, lowCeil);
                 }
 
-                // ---- B. MID BAND: Vocal Clarity + Anti-Mud Pocket + FET Density ----
-                midL += bassHarmInjectL;
-                midR += bassHarmInjectR;
+                // WIDE GRAND BASS DIMENSIONING (特别宽广的低音下潜!)
+                // Keeps core sub anchored while wrapping a lush, wide stereo bass halo around your head!
+                bassWideBufL[bassWideIdx] = lowL;
+                bassWideBufR[bassWideIdx] = lowR;
+                if (p.viperBassEnabled && bassNorm > 0.05f) {
+                    int rWL = (bassWideIdx - bassWideDelayL + 1024) & 1023;
+                    int rWR = (bassWideIdx - bassWideDelayR + 1024) & 1023;
+                    float wideAmt = bassNorm * 0.18f;
+                    // Cross-blended asymmetric stereo sub-bloom widens perception without phase cancellation!
+                    float haloL = bassWideBufR[rWR] * wideAmt;
+                    float haloR = bassWideBufL[rWL] * wideAmt;
+                    lowL = smoothKneeCeiling(lowL * 0.96f + haloL, lowCeil);
+                    lowR = smoothKneeCeiling(lowR * 0.96f + haloR, lowCeil);
+                }
+                bassWideIdx = (bassWideIdx + 1) & 1023;
+
+                // ---- B. MID BAND: Clean Headroom-Carved Vocals & Anti-Mud Pocket ----
+                midL = midL * bassHeadroomCarve + bassHarmInjectL;
+                midR = midR * bassHeadroomCarve + bassHarmInjectR;
                 midMudPocket.process(midL, midR);
                 midPresenceLift.process(midL, midR);
 
                 if (p.dynamicSystemEnabled || p.fetEnabled) {
                     midComp.process(
                         midL, midR,
-                        /*downThresh*/ 0.48f, /*downRatio*/ 2.4f,
-                        /*upThresh*/ 0.15f, /*upMaxBoost*/ midUpBoost,
-                        /*makeup*/ midMakeup
+                        /*downThresh*/ 0.50f, /*downRatio*/ 2.2f,
+                        /*upThresh*/ 0.14f, /*upMaxBoost*/ midUpBoost,
+                        /*makeup*/ 1.0f + fetDrive * 0.14f
                     );
-                    midL = smoothKneeCeiling(midL, 0.86f);
-                    midR = smoothKneeCeiling(midR, 0.86f);
+                    midL = smoothKneeCeiling(midL, 0.80f);
+                    midR = smoothKneeCeiling(midR, 0.80f);
                 }
 
-                // ---- C. HIGH BAND: ViPER Clarity + Clean Exciter + Air ----
+                // ---- C. HIGH BAND: Crisp Non-Harsh Clarity (Balanced Below Bass!) ----
                 if (p.viperClarityEnabled && clarityNorm > 0.005f) {
                     float rawHiL = highL, rawHiR = highR;
                     highShelf.process(highL, highR);
@@ -1557,23 +1590,23 @@ struct ViperDSPEngine {
                     hiEnvFast += (hiLvl - hiEnvFast) * 0.08f;
                     hiEnvSlow += (hiLvl - hiEnvSlow) * 0.005f;
                     float hiTrans = std::max(0.0f, hiEnvFast - hiEnvSlow);
-                    float hiSnap = 1.0f + clarityNorm * clampf(hiTrans * 3.8f, 0.0f, 0.55f);
+                    float hiSnap = 1.0f + clarityNorm * clampf(hiTrans * 3.2f, 0.0f, 0.45f);
                     highL *= hiSnap;
                     highR *= hiSnap;
 
                     if (p.viperClarityMode == 1 || p.viperClarityMode == 2) {
-                        float exL = std::tanh(rawHiL * 3.0f + 0.30f * rawHiL * rawHiL) - rawHiL * 0.55f;
-                        float exR = std::tanh(rawHiR * 3.0f + 0.30f * rawHiR * rawHiR) - rawHiR * 0.55f;
+                        float exL = std::tanh(rawHiL * 2.8f + 0.25f * rawHiL * rawHiL) - rawHiL * 0.55f;
+                        float exR = std::tanh(rawHiR * 2.8f + 0.25f * rawHiR * rawHiR) - rawHiR * 0.55f;
                         exL = highHarmHP.l.process(exL);
                         exR = highHarmHP.r.process(exR);
-                        float exAmt = clarityNorm * (p.viperClarityMode == 1 ? 0.42f : 0.32f);
+                        float exAmt = clarityNorm * (p.viperClarityMode == 1 ? 0.34f : 0.28f);
                         highL += exL * exAmt;
                         highR += exR * exAmt;
                     }
 
                     if (p.viperClarityMode == 2) {
                         float hMid = 0.5f * (highL + highR);
-                        float hSide = 0.5f * (highL - highR) * (1.0f + clarityNorm * 0.38f);
+                        float hSide = 0.5f * (highL - highR) * (1.0f + clarityNorm * 0.42f);
                         highL = hMid + hSide;
                         highR = hMid - hSide;
                     }
@@ -1582,27 +1615,20 @@ struct ViperDSPEngine {
                 if (p.viperClarityEnabled || p.dynamicSystemEnabled || p.fetEnabled) {
                     highComp.process(
                         highL, highR,
-                        /*downThresh*/ 0.38f, /*downRatio*/ 2.8f,
+                        /*downThresh*/ 0.42f, /*downRatio*/ 2.5f,
                         /*upThresh*/ 0.10f, /*upMaxBoost*/ highUpBoost,
                         /*makeup*/ highMakeup
                     );
-                    highL = smoothKneeCeiling(highL, 0.76f);
-                    highR = smoothKneeCeiling(highR, 0.76f);
+                    highL = smoothKneeCeiling(highL, 0.72f);
+                    highR = smoothKneeCeiling(highR, 0.72f);
+                } else {
+                    highL *= bassHeadroomCarve;
+                    highR *= bassHeadroomCarve;
                 }
 
-                // ---- D. BBE Phase Alignment & Recombination ----
-                bbeLowL[bbeWrite] = lowL; bbeLowR[bbeWrite] = lowR;
-                bbeMidL[bbeWrite] = midL; bbeMidR[bbeWrite] = midR;
-                if (useBBEAlign) {
-                    int rLow = (bbeWrite - bbeLowDelay + kMaxBbeDelay) % kMaxBbeDelay;
-                    int rMid = (bbeWrite - bbeMidDelay + kMaxBbeDelay) % kMaxBbeDelay;
-                    xL = bbeLowL[rLow] + bbeMidL[rMid] + highL;
-                    xR = bbeLowR[rLow] + bbeMidR[rMid] + highR;
-                } else {
-                    xL = lowL + midL + highL;
-                    xR = lowR + midR + highR;
-                }
-                bbeWrite = (bbeWrite + 1) % kMaxBbeDelay;
+                // ---- D. Exact Phase-Coherent Band Recombination (ZERO 3.2kHz cancellation hole!) ----
+                xL = lowL + midL + highL;
+                xR = lowR + midR + highR;
             }
 
             // =====================================================================

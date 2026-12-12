@@ -292,10 +292,10 @@ final class AudioTapEngine: ObservableObject {
     private var isRestoring = false
     private var isApplyingPreset = false
 
-    private let configDefaultsKey = "com.kuishe.KuiSheMusic.config.v4"
+    private let configDefaultsKey = "com.kuishe.KuiSheMusic.config.v5"
     private let customPresetsDefaultsKey = "com.kuishe.KuiSheMusic.customPresets.v1"
-    private let presetOverridesDefaultsKey = "com.kuishe.KuiSheMusic.presetOverrides.v4"
-    private let activePresetDefaultsKey = "com.kuishe.KuiSheMusic.activePreset.v4"
+    private let presetOverridesDefaultsKey = "com.kuishe.KuiSheMusic.presetOverrides.v5"
+    private let activePresetDefaultsKey = "com.kuishe.KuiSheMusic.activePreset.v5"
 
     private init() {
         let initialDevice = CoreAudioHelpers.defaultOutputDeviceID()
