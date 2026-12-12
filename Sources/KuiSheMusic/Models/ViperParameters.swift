@@ -176,7 +176,7 @@ struct ViperConfig: Codable, Equatable {
 
     // 2. 10-Band FIREqualizer
     var eqEnabled: Bool = true
-    var eqBands: [Float] = [5.5, 4.5, 2.0, -1.0, -1.0, 0.0, 1.0, 2.0, 2.5, 2.0]
+    var eqBands: [Float] = [2.5, 2.0, 0.5, -1.0, -1.0, 0.0, 0.5, 1.5, 2.0, 1.5]
 
     // 3. Convolver (IRS)
     var convolverEnabled: Bool = false
