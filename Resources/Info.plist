@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh_CN</string>
+    <key>CFBundleDisplayName</key>
+    <string>KuiSheMusic</string>
+    <key>CFBundleExecutable</key>
+    <string>KuiSheMusic</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.kuishe.KuiSheMusic</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>KuiSheMusic</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.2</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>KuiSheMusic 需要“仅系统音频录制”权限以实时接管系统播放的音乐，在本地进行蝰蛇 DSP 音效增强后输出至您的耳机或扬声器。所有音频仅在本地实时处理，不会保存或上传。</string>
+    <key>NSMotionUsageDescription</key>
+    <string>KuiSheMusic 可选读取 AirPods 头部运动传感器数据，为您在任意音乐软件中实现随头部转动定位的 360° 空间音频效果。</string>
+</dict>
+</plist>

@@ -1,0 +1,9 @@
+# macOS & SwiftPM build artifacts
+.DS_Store
+.build/
+.swiftpm/
+build/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+*.log
